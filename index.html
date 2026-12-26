@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Buscaminas</title>
+<meta name="description" content="Buscaminas clásico, minimalista y de fondo negro puro para pantallas OLED.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Buscaminas">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-512.png">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;background:#000;color:#fff;overflow:hidden;overscroll-behavior:none}
+body{position:fixed;inset:0;display:flex;flex-direction:column;font:16px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue","Segoe UI",Roboto,Arial,sans-serif;
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
+  padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) 0 env(safe-area-inset-left,0px)}
+header{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:6px 8px 6px 20px;font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
+#left{display:flex;align-items:center;gap:8px}
+#left svg{width:18px;height:18px}
+#gear{justify-self:end}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;touch-action:manipulation}
+.ic{width:48px;height:48px;display:grid;place-items:center;border-radius:24px}
+.ic svg{width:24px;height:24px}
+button:focus-visible,label:has(:focus-visible){outline:2px solid #fff;outline-offset:2px}
+main{flex:1;min-height:0;position:relative}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none}
+#hint,#end{position:absolute;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));margin:0 auto;max-width:420px}
+#hint{text-align:center;font-size:15px;pointer-events:none}
+#hint span{display:inline-block;background:#000;border-radius:16px;padding:6px 14px}
+#end{display:flex;align-items:center;gap:12px;background:#000;border:1.5px solid #fff;border-radius:20px;padding:12px 12px 12px 18px}
+#end div{flex:1}
+#end b{display:block;font-size:17px}
+#end span{font-size:15px;font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}
+.go{min-height:48px;padding:0 20px;border-radius:24px;background:#fff;color:#000;font-weight:600}
+dialog{width:100%;max-width:460px;max-height:100%;margin:auto auto 0;border:0;border-top:1.5px solid #fff;background:#000;color:#fff;padding:12px 20px calc(20px + env(safe-area-inset-bottom,0px));overflow:auto}
+@media(min-width:500px){dialog{margin:auto;border:1.5px solid #fff;border-radius:24px}}
+dialog::backdrop{background:rgba(0,0,0,.8)}
+.top{display:flex;align-items:center;justify-content:space-between;margin-right:-12px}
+h1{font-size:22px;margin:0}
+fieldset{border:0;padding:0;margin:12px 0 20px;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+legend{padding:0;margin-bottom:8px;font-size:15px}
+label{grid-column:span 2;position:relative;display:grid;place-items:center;min-height:48px;border:1.5px solid #6b6b6b;border-radius:14px;font-weight:600;cursor:pointer}
+#sizes label:nth-of-type(n+4){grid-column:span 3}
+label input{position:absolute;opacity:0;inset:0;margin:0}
+label:has(:checked){background:#fff;color:#000;border-color:#fff}
+.info{display:flex;justify-content:space-between;gap:12px;margin:0 0 16px;font-variant-numeric:tabular-nums}
+dialog .go{width:100%}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+</style>
+</head>
+<body>
+<header>
+  <div id="left" role="img" aria-label="Minas por marcar"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2v17" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><path d="M5 2l12 5-12 5z" fill="#fff"/></svg><span id="count">0</span></div>
+  <div id="time" role="timer" aria-label="Tiempo de partida">0:00</div>
+  <button id="gear" class="ic" aria-label="Ajustes"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7h9M18 7h3M3 17h3M12 17h9"/><circle cx="15" cy="7" r="3"/><circle cx="9" cy="17" r="3"/></svg></button>
+</header>
+<main>
+  <canvas id="board" tabindex="0" role="application" aria-label="Tablero. Flechas para moverte, Intro para revelar, F para marcar."></canvas>
+  <p id="hint"><span id="hintText"></span></p>
+  <div id="end" hidden><div><b id="endTitle"></b><span id="endTime"></span></div><button id="again" class="go">Otra partida</button></div>
+  <div id="live" class="sr" aria-live="polite"></div>
+</main>
+
+<dialog id="settings" aria-labelledby="setTitle">
+  <div class="top"><h1 id="setTitle">Ajustes</h1><button id="close" class="ic" aria-label="Cerrar"><svg viewBox="0 0 24 24" stroke="#fff" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button></div>
+  <fieldset id="sizes"><legend>Tamaño del tablero</legend></fieldset>
+  <fieldset id="levels"><legend>Dificultad</legend></fieldset>
+  <p class="info"><span id="mineInfo"></span><span id="bestInfo"></span></p>
+  <button id="start" class="go">Nueva partida</button>
+</dialog>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+
+/* ---------- Configuración ---------- */
+const SIZES = [[10, '10×10'], [15, '15×15'], [25, '25×25'], [40, '40×40'], [100, 'Extremo 100×100']];
+const LEVELS = [['facil', 'Fácil', .12], ['normal', 'Normal', .16], ['dificil', 'Difícil', .20]];
+const CLUSTER = .6;        // 0 = reparto uniforme; más alto = huecos sin mina más agrupados
+const LONG_PRESS = 350;    // ms para poner la bandera
+const COLORS = ['', '#5cb3ff', '#4be37f', '#ff6161', '#cf9bff', '#ffb52e', '#35e6e6', '#ffffff', '#c4c4c4'];
+const TILE = '#454545', TILE_DOWN = '#8a8a8a';
+const FONT = '-apple-system,BlinkMacSystemFont,"Helvetica Neue","Segoe UI",Roboto,Arial,sans-serif';
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+
+const mineCount = (n, level) => Math.round(n * n * LEVELS.find(l => l[0] === level)[2]);
+
+/* ---------- Reglas del juego ---------- */
+function around(n, i) {
+  const r = Math.floor(i / n), c = i % n, out = [];
+  for (let y = Math.max(0, r - 1); y <= Math.min(n - 1, r + 1); y++)
+    for (let x = Math.max(0, c - 1); x <= Math.min(n - 1, c + 1); x++)
+      if (y !== r || x !== c) out.push(y * n + x);
+  return out;
+}
+
+// Zona inicial sin minas: crece desde el toque añadiendo celdas vacías contiguas con todas
+// sus vecinas, así que la mancha entera se abre siempre con el primer toque.
+function safeZone(n, first) {
+  const empty = new Set([first]), zone = new Set([first, ...around(n, first)]);
+  const target = n <= 10 ? 14 : 22;
+  while (zone.size < target) {
+    const edge = [...zone].filter(i => !empty.has(i) && around(n, i).some(j => empty.has(j)));
+    const pick = edge[Math.floor(Math.random() * edge.length)];
+    empty.add(pick);
+    for (const j of around(n, pick)) zone.add(j);
+  }
+  return zone;
+}
+
+// Ruido suave (media 0, desviación 1): da regiones algo más y algo menos minadas.
+function smoothNoise(n) {
+  let a = Float64Array.from({length: n * n}, () => Math.random() - .5);
+  for (let pass = 0; pass < 2; pass++)
+    a = a.map((v, i) => { const k = around(n, i); return k.reduce((s, j) => s + a[j], v) / (k.length + 1); });
+  const mean = a.reduce((s, v) => s + v, 0) / a.length;
+  const sd = Math.sqrt(a.reduce((s, v) => s + (v - mean) ** 2, 0) / a.length) || 1;
+  return a.map(v => (v - mean) / sd);
+}
+
+// Sorteo ponderado sin repetición: siempre salen exactamente `count` minas.
+function layMines(n, count, first, cluster = CLUSTER) {
+  const zone = safeZone(n, first), noise = smoothNoise(n), picks = [];
+  for (let i = 0; i < n * n; i++)
+    if (!zone.has(i)) picks.push([-Math.log(1 - Math.random()) / Math.exp(cluster * noise[i]), i]);
+  picks.sort((p, q) => p[0] - q[0]);
+  const mines = new Uint8Array(n * n);
+  for (let k = 0; k < count; k++) mines[picks[k][1]] = 1;
+  return mines;
+}
+
+const numbersFor = (n, mines) => Uint8Array.from(mines, (_, i) => around(n, i).reduce((s, j) => s + mines[j], 0));
+
+/* ---------- Estado ---------- */
+// st: 0 tapada, 1 abierta, 2 bandera · phase: ready, play, won, lost
+let G, V = {s: 34, x: 0, y: 0}, W = 0, H = 0;
+let openAt = new Float64Array(0), animUntil = 0, ring = null, pressed = -1, cursor = -1;
+
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem('buscaminas.' + k)); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem('buscaminas.' + k, JSON.stringify(v)); } catch {} }
+};
+const bestKey = (n, level) => `best.${n}.${level}`;
+
+function newGame(n, level) {
+  G = {n, level, total: mineCount(n, level), mines: null, num: null, st: new Uint8Array(n * n), phase: 'ready', ms: 0, boom: -1, opened: 0, flags: 0, record: false};
+  openAt = new Float64Array(n * n);
+  cursor = -1; ring = null;
+  fitView(); refresh(); save();
+}
+
+function save() {
+  store.set('game', {n: G.n, level: G.level, phase: G.phase, ms: Math.round(G.ms), boom: G.boom, record: G.record, view: V,
+    mines: G.mines && G.mines.join(''), st: G.st.join('')});
+}
+
+function load() {
+  const d = store.get('game');
+  try {
+    if (!d || !SIZES.some(s => s[0] === d.n) || !LEVELS.some(l => l[0] === d.level) || d.st.length !== d.n ** 2) return false;
+    if (d.phase !== 'ready' && d.mines?.length !== d.n ** 2) return false;
+    const st = Uint8Array.from(d.st, Number), mines = d.mines ? Uint8Array.from(d.mines, Number) : null;
+    G = {n: d.n, level: d.level, total: mineCount(d.n, d.level), mines, num: mines && numbersFor(d.n, mines), st, phase: d.phase, ms: +d.ms || 0,
+      boom: d.boom, record: !!d.record, opened: st.filter(v => v === 1).length, flags: st.filter(v => v === 2).length};
+    openAt = new Float64Array(d.n ** 2);
+    fitView();
+    if (d.view && [d.view.s, d.view.x, d.view.y].every(Number.isFinite)) { V = {...d.view}; clampView(); }
+    refresh();
+    return true;
+  } catch { return false; }
+}
+
+/* ---------- Jugadas ---------- */
+function openFrom(starts) {
+  const {n, st, num, mines} = G, t0 = performance.now();
+  let layer = starts.filter(i => st[i] === 0), depth = 0;
+  for (const i of layer) st[i] = 1;
+  while (layer.length) {
+    const next = [], at = calm.matches ? 0 : t0 + Math.min(depth * 16, 450);
+    for (const i of layer) {
+      G.opened++; openAt[i] = at; animUntil = Math.max(animUntil, at + 30);
+      if (num[i] === 0 && !mines[i]) for (const j of around(n, i)) if (st[j] === 0) { st[j] = 1; next.push(j); }
+    }
+    layer = next; depth++;
+  }
+}
+
+function reveal(i) {
+  if (G.phase === 'won' || G.phase === 'lost' || G.st[i] === 2) return;
+  if (G.phase === 'ready') {
+    G.mines = layMines(G.n, G.total, i);
+    G.num = numbersFor(G.n, G.mines);
+    G.phase = 'play'; last = performance.now();
+  }
+  let targets = [i];
+  if (G.st[i] === 1) {               // toque en un número ya resuelto: abre las vecinas
+    const near = around(G.n, i);
+    if (!G.num[i] || near.filter(j => G.st[j] === 2).length !== G.num[i]) return;
+    targets = near.filter(j => G.st[j] === 0);
+    if (!targets.length) return;
+  }
+  const hit = targets.find(j => G.mines[j]);
+  if (hit !== undefined) { G.boom = hit; finish('lost'); return; }
+  openFrom(targets);
+  if (G.opened === G.n ** 2 - G.total) finish('won'); else { refresh(); save(); }
+}
+
+function flag(i) {
+  if (G.phase === 'won' || G.phase === 'lost' || G.st[i] === 1) return false;
+  G.st[i] = G.st[i] === 2 ? 0 : 2;
+  G.flags += G.st[i] === 2 ? 1 : -1;
+  if (!calm.matches) { ring = {i, t: performance.now()}; animUntil = Math.max(animUntil, ring.t + 280); }
+  navigator.vibrate?.(15);
+  refresh(); save();
+  return true;
+}
+
+function finish(phase) {
+  tick();
+  G.phase = phase;
+  if (phase === 'won') {
+    G.st.forEach((v, i) => { if (v === 0) G.st[i] = 2; });
+    G.flags = G.total;
+    const k = bestKey(G.n, G.level), best = store.get(k);
+    if (best === null || G.ms < best) { G.record = true; store.set(k, Math.round(G.ms)); }
+  }
+  refresh(); save();
+}
+
+/* ---------- Cronómetro: solo cuenta con la partida a la vista ---------- */
+let last = performance.now();
+const clock = ms => {
+  const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), p = v => String(v).padStart(2, '0');
+  return h ? `${h}:${p(Math.floor(s / 60) % 60)}:${p(s % 60)}` : `${Math.floor(s / 60)}:${p(s % 60)}`;
+};
+function tick() {
+  const now = performance.now();
+  if (G.phase === 'play' && !document.hidden && !$('settings').open) G.ms += Math.min(now - last, 1500);
+  last = now;
+  $('time').textContent = clock(G.ms);
+}
+setInterval(tick, 200);
+document.addEventListener('visibilitychange', () => { last = performance.now(); save(); });
+addEventListener('pagehide', save);
+
+/* ---------- Vista: encaje, zoom y desplazamiento ---------- */
+const fitSize = () => Math.min((W - 16) / G.n, (H - 16) / G.n, 56);
+function fitView() {
+  const f = fitSize();
+  V.s = f >= 23 ? f : 34;
+  V.x = (W - G.n * V.s) / 2; V.y = (H - G.n * V.s) / 2;
+  clampView();
+}
+function clampView() {
+  V.s = Math.max(Math.min(fitSize(), 34), Math.min(64, V.s));
+  const b = G.n * V.s, low = 110;    // margen inferior para que el aviso final no tape celdas
+  V.x = b <= W ? (W - b) / 2 : Math.min(8, Math.max(W - b - 8, V.x));
+  V.y = b <= H ? (H - b) / 2 : Math.min(8, Math.max(H - b - low, V.y));
+  paint();
+}
+function zoomAt(px, py, s) {
+  const old = V.s;
+  s = Math.max(Math.min(fitSize(), 34), Math.min(64, s));
+  V.x = px - (px - V.x) * s / old; V.y = py - (py - V.y) * s / old; V.s = s;
+  clampView();
+}
+function cellAt(px, py) {
+  const c = Math.floor((px - V.x) / V.s), r = Math.floor((py - V.y) / V.s);
+  return c < 0 || r < 0 || c >= G.n || r >= G.n ? -1 : r * G.n + c;
+}
+
+/* ---------- Dibujo ---------- */
+const cv = $('board'), cx = cv.getContext('2d');
+let queued = false;
+function paint() { if (!queued) { queued = true; requestAnimationFrame(draw); } }
+
+function draw() {
+  queued = false;
+  const now = performance.now(), {n, st, num, mines, phase} = G, {s, x, y} = V, dpr = Math.min(devicePixelRatio || 1, 3);
+  const over = phase === 'lost' || phase === 'won', detail = s >= 11, gap = s >= 9 ? Math.max(1, s * .07) : 0;
+  cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  cx.fillStyle = '#000'; cx.fillRect(0, 0, W, H);
+  const c0 = Math.max(0, Math.floor(-x / s)), c1 = Math.min(n - 1, Math.floor((W - x) / s));
+  const r0 = Math.max(0, Math.floor(-y / s)), r1 = Math.min(n - 1, Math.floor((H - y) / s));
+  const groups = Array.from({length: 9}, () => []), flags = [], bombs = [], wrong = [];
+
+  cx.fillStyle = TILE; cx.beginPath();
+  for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
+    const i = r * n + c, px = x + c * s, py = y + r * s;
+    if (st[i] === 1 && now >= openAt[i]) { if (num[i]) groups[num[i]].push(px, py); continue; }
+    if (phase === 'lost' && mines[i] && st[i] !== 2) { bombs.push(i, px, py); continue; }
+    if (detail) cx.roundRect(px + gap / 2, py + gap / 2, s - gap, s - gap, s * .16);
+    else cx.rect(px, py, s - gap + (gap ? 0 : .4), s - gap + (gap ? 0 : .4));
+    if (st[i] === 2) (phase === 'lost' && !mines[i] ? wrong : flags).push(px, py);
+  }
+  cx.fill();
+
+  if (pressed >= 0 && !over && st[pressed] !== 1) {
+    cx.fillStyle = TILE_DOWN; cx.beginPath();
+    cx.roundRect(x + pressed % n * s + gap / 2, y + Math.floor(pressed / n) * s + gap / 2, s - gap, s - gap, s * .16); cx.fill();
+  }
+
+  cx.textAlign = 'center'; cx.textBaseline = 'alphabetic';
+  cx.font = `700 ${s * .62}px ${FONT}`;
+  const base = s / 2 + s * .22;
+  groups.forEach((g, k) => {
+    if (!g.length) return;
+    cx.fillStyle = COLORS[k];
+    for (let j = 0; j < g.length; j += 2)
+      if (detail) cx.fillText(k, g[j] + s / 2, g[j + 1] + base);
+      else cx.fillRect(g[j] + s * .3, g[j + 1] + s * .3, s * .4, s * .4);
+  });
+
+  const drawFlag = (px, py) => {
+    if (!detail) { cx.fillRect(px + s * .15, py + s * .15, s * .7, s * .7); return; }
+    cx.fillRect(px + s * .32, py + s * .22, s * .075, s * .58);
+    cx.beginPath(); cx.moveTo(px + s * .32, py + s * .2); cx.lineTo(px + s * .76, py + s * .37); cx.lineTo(px + s * .32, py + s * .54); cx.fill();
+  };
+  cx.fillStyle = '#fff';
+  for (let j = 0; j < flags.length; j += 2) drawFlag(flags[j], flags[j + 1]);
+
+  for (let j = 0; j < wrong.length; j += 2) {   // bandera equivocada: tachada
+    const px = wrong[j], py = wrong[j + 1];
+    cx.fillStyle = '#fff'; drawFlag(px, py);
+    cx.strokeStyle = '#ff3b30'; cx.lineWidth = Math.max(1.5, s * .1); cx.lineCap = 'round';
+    cx.beginPath(); cx.moveTo(px + s * .2, py + s * .2); cx.lineTo(px + s * .8, py + s * .8); cx.moveTo(px + s * .8, py + s * .2); cx.lineTo(px + s * .2, py + s * .8); cx.stroke();
+  }
+
+  for (let j = 0; j < bombs.length; j += 3) {
+    const [i, px, py] = [bombs[j], bombs[j + 1], bombs[j + 2]], hit = i === G.boom, mx = px + s / 2, my = py + s / 2;
+    if (hit) { cx.fillStyle = '#ff3b30'; cx.beginPath(); cx.roundRect(px + gap / 2, py + gap / 2, s - gap, s - gap, s * .16); cx.fill(); }
+    cx.fillStyle = cx.strokeStyle = hit ? '#000' : '#fff';
+    cx.beginPath(); cx.arc(mx, my, s * .2, 0, 7); cx.fill();
+    if (detail) {
+      cx.lineWidth = s * .075; cx.lineCap = 'round'; cx.beginPath();
+      for (let a = 0; a < 4; a++) { const dx = Math.cos(a * Math.PI / 4) * s * .31, dy = Math.sin(a * Math.PI / 4) * s * .31; cx.moveTo(mx - dx, my - dy); cx.lineTo(mx + dx, my + dy); }
+      cx.stroke();
+    }
+  }
+
+  if (cursor >= 0) {
+    cx.strokeStyle = '#fff'; cx.lineWidth = 2;
+    cx.strokeRect(x + cursor % n * s + 1, y + Math.floor(cursor / n) * s + 1, s - 2, s - 2);
+  }
+  if (ring) {                                  // aro que asoma por fuera del dedo al marcar
+    const p = (now - ring.t) / 280;
+    if (p >= 1) ring = null;
+    else {
+      cx.strokeStyle = `rgba(255,255,255,${1 - p})`; cx.lineWidth = 3;
+      cx.beginPath(); cx.arc(x + (ring.i % n + .5) * s, y + (Math.floor(ring.i / n) + .5) * s, 24 + 30 * p, 0, 7); cx.stroke();
+    }
+  }
+  if (now < animUntil) paint();
+}
+
+function refresh() {
+  $('count').textContent = G.total - G.flags;
+  $('time').textContent = clock(G.ms);
+  $('hint').hidden = G.phase !== 'ready';
+  $('hintText').textContent = fitSize() >= 23 ? 'Toca para revelar, mantén para marcar' : 'Arrastra para moverte, pellizca para ampliar';
+  const over = G.phase === 'won' || G.phase === 'lost';
+  $('end').hidden = !over;
+  if (over) {
+    $('endTitle').textContent = G.phase === 'won' ? 'Tablero despejado' : 'Has pisado una mina';
+    $('endTime').textContent = `Tiempo ${clock(G.ms)}` + (G.record ? ', tu mejor marca' : '');
+    $('live').textContent = `${$('endTitle').textContent}. ${$('endTime').textContent}`;
+  }
+  paint();
+}
+
+/* ---------- Dedos y ratón ---------- */
+const fingers = new Map();
+let gesture = null, glide = 0;
+const local = e => { const b = cv.getBoundingClientRect(); return {x: e.clientX - b.left, y: e.clientY - b.top}; };
+const unpress = () => { clearTimeout(gesture?.timer); if (pressed !== -1) { pressed = -1; paint(); } };
+
+cv.addEventListener('pointerdown', e => {
+  const p = local(e);
+  cancelAnimationFrame(glide); cursor = -1;
+  if (e.pointerType === 'mouse' && e.button === 2) { const i = cellAt(p.x, p.y); if (i >= 0) flag(i); return; }
+  if (e.button) return;
+  try { cv.setPointerCapture(e.pointerId); } catch {}
+  fingers.set(e.pointerId, p);
+  if (fingers.size > 1) { unpress(); if (gesture) gesture.moved = true; return; }
+  const i = cellAt(p.x, p.y);
+  gesture = {i, x: p.x, y: p.y, moved: false, done: false, vx: 0, vy: 0, t: e.timeStamp};
+  if (i >= 0 && V.s >= 16) {
+    pressed = i; paint();
+    gesture.timer = setTimeout(() => { pressed = -1; gesture.done = flag(i); paint(); }, LONG_PRESS);
+  }
+});
+
+cv.addEventListener('pointermove', e => {
+  const old = fingers.get(e.pointerId);
+  if (!old || !gesture) return;
+  const p = local(e);
+  if (fingers.size === 2) {
+    const other = [...fingers].find(([id]) => id !== e.pointerId)[1];
+    const d0 = Math.hypot(old.x - other.x, old.y - other.y), d1 = Math.hypot(p.x - other.x, p.y - other.y);
+    V.x += (p.x - old.x) / 2; V.y += (p.y - old.y) / 2;
+    zoomAt((p.x + other.x) / 2, (p.y + other.y) / 2, V.s * d1 / Math.max(d0, 1));
+  } else if (fingers.size === 1) {
+    if (!gesture.moved && Math.hypot(p.x - gesture.x, p.y - gesture.y) < 10) return;
+    if (!gesture.moved) { gesture.moved = true; unpress(); }
+    const dt = Math.max(e.timeStamp - gesture.t, 1);
+    gesture.vx = .7 * gesture.vx + .3 * (p.x - old.x) / dt; gesture.vy = .7 * gesture.vy + .3 * (p.y - old.y) / dt; gesture.t = e.timeStamp;
+    V.x += p.x - old.x; V.y += p.y - old.y; clampView();
+  }
+  fingers.set(e.pointerId, p);
+});
+
+function lift(e) {
+  if (!fingers.delete(e.pointerId) || fingers.size || !gesture) return;
+  const g = gesture;
+  unpress(); gesture = null;
+  if (e.type === 'pointercancel') return;
+  if (g.moved) {
+    if (calm.matches || e.timeStamp - g.t > 60) return;
+    let {vx, vy} = g, t = performance.now();
+    const step = now => {
+      const dt = Math.min(now - t, 40); t = now;
+      V.x += vx * dt; V.y += vy * dt; vx *= .996 ** dt; vy *= .996 ** dt; clampView();
+      if (Math.hypot(vx, vy) > .03) glide = requestAnimationFrame(step);
+    };
+    glide = requestAnimationFrame(step);
+  } else if (!g.done && g.i >= 0) {
+    if (V.s < 16) zoomAt(g.x, g.y, 34);   // celdas demasiado pequeñas para acertar: primero amplía
+    else reveal(g.i);
+  }
+}
+cv.addEventListener('pointerup', lift);
+cv.addEventListener('pointercancel', lift);
+cv.addEventListener('contextmenu', e => e.preventDefault());
+cv.addEventListener('touchstart', e => e.preventDefault(), {passive: false});
+document.addEventListener('gesturestart', e => e.preventDefault());
+cv.addEventListener('wheel', e => { e.preventDefault(); const p = local(e); zoomAt(p.x, p.y, V.s * Math.exp(-e.deltaY * .002)); }, {passive: false});
+
+/* ---------- Teclado ---------- */
+cv.addEventListener('keydown', e => {
+  const n = G.n, move = {ArrowUp: -n, ArrowDown: n, ArrowLeft: -1, ArrowRight: 1}[e.key];
+  if (move) {
+    e.preventDefault();
+    if (cursor < 0) cursor = Math.max(0, cellAt(W / 2, H / 2));
+    else if (Math.abs(move) === 1 ? Math.floor((cursor + move) / n) === Math.floor(cursor / n) : cursor + move >= 0 && cursor + move < n * n) cursor += move;
+    const px = V.x + cursor % n * V.s, py = V.y + Math.floor(cursor / n) * V.s;
+    if (px < 0) V.x -= px; if (px + V.s > W) V.x -= px + V.s - W;
+    if (py < 0) V.y -= py; if (py + V.s > H) V.y -= py + V.s - H;
+    clampView();
+  } else if (cursor >= 0 && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); reveal(cursor); }
+  else if (cursor >= 0 && e.key.toLowerCase() === 'f') flag(cursor);
+  else return;
+  if (cursor >= 0 && G.phase !== 'won' && G.phase !== 'lost') {
+    const v = G.st[cursor];
+    $('live').textContent = `Fila ${Math.floor(cursor / n) + 1}, columna ${cursor % n + 1}: ${v === 2 ? 'bandera' : v === 0 ? 'tapada' : G.num[cursor] || 'vacía'}`;
+  }
+});
+
+/* ---------- Ajustes ---------- */
+const radios = (box, name, list) => box.insertAdjacentHTML('beforeend', list.map(([v, t]) => `<label><input type="radio" name="${name}" id="${name}-${v}" value="${v}">${t}</label>`).join(''));
+radios($('sizes'), 'size', SIZES); radios($('levels'), 'level', LEVELS);
+const chosen = () => [+document.querySelector('[name=size]:checked').value, document.querySelector('[name=level]:checked').value];
+function info() {
+  const [n, level] = chosen(), best = store.get(bestKey(n, level));
+  $('mineInfo').textContent = `${mineCount(n, level)} minas`;
+  $('bestInfo').textContent = best === null ? 'Sin marca todavía' : `Mejor tiempo ${clock(best)}`;
+}
+$('settings').addEventListener('change', info);
+$('gear').onclick = () => {
+  tick();
+  $('size-' + G.n).checked = true; $('level-' + G.level).checked = true;
+  info(); $('settings').showModal();
+};
+$('close').onclick = () => $('settings').close();
+$('settings').addEventListener('close', () => { last = performance.now(); });
+$('settings').addEventListener('click', e => { if (e.target === $('settings')) $('settings').close(); });
+$('start').onclick = () => { const [n, level] = chosen(); $('settings').close(); newGame(n, level); };
+$('again').onclick = () => newGame(G.n, G.level);
+
+/* ---------- Arranque ---------- */
+function measure() {
+  const b = cv.getBoundingClientRect(), dpr = Math.min(devicePixelRatio || 1, 3);
+  W = b.width; H = b.height;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+}
+measure();
+if (!load()) newGame(10, 'facil');
+const sizeWatch = new ResizeObserver(() => {
+  const w = W, h = H, whole = Math.abs(V.s - fitSize()) < .5;
+  measure();
+  if (whole) fitView(); else { V.x += (W - w) / 2; V.y += (H - h) / 2; clampView(); }
+  draw();
+});
+sizeWatch.observe(cv);
+
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
